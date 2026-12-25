@@ -1,0 +1,38 @@
+[workspace]
+name = "linux-process-monitor"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+c-compiler = "*"
+cxx-compiler = "*"
+clang = "*"
+cmake = "*"
+ninja = "*"
+gdb = "*"
+clang-format = "*"
+clang-tools = "*" # provides clang-tidy
+
+[tasks.configure]
+cmd = "cmake --preset debug"
+
+[tasks.build]
+cmd = "cmake --build --preset debug"
+depends-on = ["configure"]
+
+[tasks.run]
+cmd = "./build/debug/procmon"
+depends-on = ["build"]
+
+[tasks.format]
+cmd = 'find apps include src tests benchmarks -type f \( -name "*.cpp" -o -name "*.h" \) -exec clang-format -i {} +'
+
+[tasks.format-check]
+cmd = 'find apps include src tests benchmarks -type f \( -name "*.cpp" -o -name "*.h" \) -exec clang-format --dry-run --Werror {} +'
+
+[tasks.lint]
+cmd = 'find apps src -type f -name "*.cpp" -exec clang-tidy -p build/debug {} +'
+depends-on = ["configure"]
+
+[tasks.clean]
+cmd = "rm -rf build"

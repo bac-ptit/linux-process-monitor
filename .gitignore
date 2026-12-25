@@ -1,0 +1,21 @@
+# Build directories
+/build/
+/cmake-build-*/
+
+# Pixi local environments
+/.pixi/
+
+# CLion local configuration
+/.idea/
+*.iml
+
+# Locally generated compilation database
+compile_commands.json
+
+# Temporary files and debugging artefacts
+*.log
+*.tmp
+*.swp
+*~
+core
+core.*
