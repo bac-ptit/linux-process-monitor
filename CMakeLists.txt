@@ -4,7 +4,9 @@ project(procmon LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_executable(procmon apps/procmon/main.cpp)
+add_executable(procmon apps/procmon/main.cpp
+        src/procfs/reader.cpp
+        src/procfs/reader.hpp)
 
 target_compile_features(procmon PRIVATE cxx_std_26)
 set_target_properties(procmon PROPERTIES CXX_EXTENSIONS OFF CXX_STANDARD_REQUIRED ON)
@@ -19,6 +21,21 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     -Wshadow
     -Wconversion
   )
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(procfs_smoke
+    tests/integration/procfs_smoke.cpp
+    src/procfs/reader.cpp
+  )
+  target_include_directories(procfs_smoke PRIVATE "${PROJECT_SOURCE_DIR}/src")
+  target_compile_features(procfs_smoke PRIVATE cxx_std_26)
+  set_target_properties(procfs_smoke PROPERTIES
+    CXX_EXTENSIONS OFF
+    CXX_STANDARD_REQUIRED ON
+  )
+  add_test(NAME procfs_smoke COMMAND procfs_smoke)
 endif()
 
 # Future additions:
