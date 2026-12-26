@@ -27,19 +27,20 @@ bool ParseStatFields(std::istream& fields, ProcessStat& result);
 bool ParseStatExitCode(std::istream& fields, ProcessStat& result);
 }  // namespace
 
-std::vector<pid_t> GetProcessIDs() {
+ProcessIdScan ScanProcessIDs() {
   using namespace std::filesystem;
 
-  std::vector<pid_t> pids{};
-  pids.reserve(1000);
-
+  ProcessIdScan scan{};
   std::error_code iteration_error{};
-  for (directory_iterator entry{"/proc", iteration_error}, end_entry{};
-       !iteration_error && entry != end_entry; entry.increment(iteration_error)) {
-    if (std::error_code entry_error{}; !entry->is_directory(entry_error)) {
-      continue;
-    }
+  directory_iterator entry{"/proc", iteration_error};
+  if (iteration_error) {
+    scan.error = iteration_error;
+    return scan;
+  }
 
+  scan.pids.reserve(1000);
+  for (const directory_iterator end_entry{}; !iteration_error && entry != end_entry;
+       entry.increment(iteration_error)) {
     const auto name{entry->path().filename().native()};
     const auto* const end{name.data() + name.size()};
 
@@ -47,12 +48,27 @@ std::vector<pid_t> GetProcessIDs() {
 
     const auto [ptr, ec]{std::from_chars(name.data(), end, pid)};
 
-    if (ec == std::errc{} && ptr == end && pid > 0) {
-      pids.push_back(pid);
+    if (ec != std::errc{} || ptr != end || pid <= 0) {
+      continue;
+    }
+
+    std::error_code entry_error{};
+    if (entry->is_directory(entry_error)) {
+      scan.pids.push_back(pid);
+    } else if (entry_error && !scan.error) {
+      scan.error = entry_error;
     }
   }
 
-  return pids;
+  if (iteration_error && !scan.error) {
+    scan.error = iteration_error;
+  }
+  scan.status = scan.error ? ProcessScanStatus::Partial : ProcessScanStatus::Complete;
+  return scan;
+}
+
+std::vector<pid_t> GetProcessIDs() {
+  return ScanProcessIDs().pids;
 }
 
 std::optional<std::string> GetProcessName(pid_t pid) {

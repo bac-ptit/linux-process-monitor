@@ -8,6 +8,7 @@ add_executable(procmon apps/procmon/main.cpp
         src/monitor/resource_report.cpp
         src/procfs/reader.cpp
         src/monitor/sampler.cpp
+        src/monitor/process_tree.cpp
         src/metrics/process_metrics.cpp
         include/procmon/types.hpp
         include/procmon/reader.hpp
@@ -44,6 +45,16 @@ if(BUILD_TESTING)
     CXX_STANDARD_REQUIRED ON
   )
   add_test(NAME procfs_smoke COMMAND procfs_smoke)
+
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME procmon_watch_smoke
+      COMMAND "${Python3_EXECUTABLE}"
+              "${PROJECT_SOURCE_DIR}/tests/integration/watch_smoke.py"
+              "$<TARGET_FILE:procmon>"
+    )
+    set_tests_properties(procmon_watch_smoke PROPERTIES TIMEOUT 15)
+  endif()
 endif()
 
 # Future additions:

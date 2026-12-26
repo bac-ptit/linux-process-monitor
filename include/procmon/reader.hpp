@@ -6,6 +6,8 @@
 
 #include "procmon/types.hpp"
 
+#include <system_error>
+
 /**
  * @brief Empty reader type.
  * @note The procfs read operations are available in `procfs::reader`.
@@ -17,6 +19,23 @@ class Reader {};
  * @note These operations perform synchronous filesystem I/O and may block.
  */
 namespace procfs::reader {
+/** @brief Describe how far a scan of the visible procfs records progressed. */
+enum class ProcessScanStatus : std::uint8_t { Unavailable, Partial, Complete };
+
+/** @brief PID enumeration with the first reported filesystem error, if any. */
+struct ProcessIdScan {
+  std::vector<pid_t> pids;
+  ProcessScanStatus status{ProcessScanStatus::Unavailable};
+  std::error_code error{};
+};
+
+/**
+ * @brief Enumerate visible process IDs and report filesystem failures.
+ * @return An unavailable scan if opening `/proc` fails, a partial scan if
+ * traversal or inspection fails, or a complete scan if neither error occurs.
+ */
+[[nodiscard]] ProcessIdScan ScanProcessIDs();
+
 /**
  * @brief Enumerate visible process IDs from numeric directories in `/proc`.
  * @return The PIDs collected in directory traversal order. If opening
