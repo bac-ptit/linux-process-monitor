@@ -26,6 +26,43 @@
       }
     },
     {
+      "name": "validation",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/validation",
+      "cacheVariables": { "PROCMON_GTEST": "ON" }
+    },
+    {
+      "name": "sanitizers",
+      "inherits": "validation",
+      "binaryDir": "${sourceDir}/build/sanitizers",
+      "cacheVariables": { "PROCMON_INSTRUMENTATION": "sanitizers" }
+    },
+    {
+      "name": "coverage",
+      "inherits": "validation",
+      "binaryDir": "${sourceDir}/build/coverage",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "PROCMON_INSTRUMENTATION": "coverage"
+      }
+    },
+    {
+      "name": "fuzz",
+      "inherits": "relwithdebinfo",
+      "binaryDir": "${sourceDir}/build/fuzz",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "BUILD_TESTING": "OFF",
+        "PROCMON_FUZZ": "ON"
+      }
+    },
+    {
+      "name": "benchmark",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/benchmark",
+      "cacheVariables": { "PROCMON_BENCHMARK": "ON", "BUILD_TESTING": "OFF" }
+    },
+    {
       "name": "release",
       "displayName": "Release",
       "inherits": "base",
