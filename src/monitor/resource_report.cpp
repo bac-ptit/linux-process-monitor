@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "metrics/process_metrics.hpp"
+#include "monitor/polling_loop.hpp"
 #include "monitor/sampler.hpp"
 #include "procmon/formatter.hpp"
 
@@ -81,14 +82,12 @@ struct WatchInput {
   }
 };
 
-enum class RefreshAction : std::uint8_t { Refresh, Quit, InputError };
-
 /**
  * @brief Wait until the next scan or until the user presses q.
  * @note End of input also stops the watch. Short poll timeouts bound the
  * delay if a stop signal arrives just before polling begins.
  */
-RefreshAction WaitForRefresh(std::chrono::steady_clock::time_point deadline) {
+detail::RefreshAction WaitForRefresh(std::chrono::steady_clock::time_point deadline) {
   while (stop_requested == 0) {
     const auto remaining{
         std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()),
@@ -100,23 +99,23 @@ RefreshAction WaitForRefresh(std::chrono::steady_clock::time_point deadline) {
       continue;
     }
     if (ready < 0 || ((input.revents & (POLLERR | POLLNVAL)) != 0)) {
-      return RefreshAction::InputError;
+      return detail::RefreshAction::InputError;
     }
     if ((input.revents & (POLLIN | POLLHUP)) != 0) {
       char key{};
       const auto bytes_read{read(STDIN_FILENO, &key, 1)};
       if (bytes_read < 0 && errno != EINTR) {
-        return RefreshAction::InputError;
+        return detail::RefreshAction::InputError;
       }
       if (bytes_read == 0 || key == 'q') {
-        return RefreshAction::Quit;
+        return detail::RefreshAction::Quit;
       }
     }
     if ((stop_requested == 0) && std::chrono::steady_clock::now() >= deadline) {
-      return RefreshAction::Refresh;
+      return detail::RefreshAction::Refresh;
     }
   }
-  return RefreshAction::Quit;
+  return detail::RefreshAction::Quit;
 }
 
 /** @brief Print one batch, using earlier samples for CPU usage when available. */
@@ -199,27 +198,29 @@ int WatchResources(std::chrono::milliseconds interval) {
   }
 
   std::println(stderr, "Refreshing every {} ms. Press q to quit.", interval.count());
-  ProcessSnapshot previous{};
-  while (stop_requested == 0) {
-    auto current{CollectSnapshot()};
-    PrintScanStatus(current);
-    PrintLifecycleObservations(previous, current);
-    PrintResourceReport(current, previous);
-    if (std::fflush(stdout) == EOF) {
-      std::println(stderr, "Could not write the resource report.");
-      return 1;
-    }
-    const auto deadline{current.started_at + interval};
-    previous = std::move(current);
-
-    const auto action{WaitForRefresh(deadline)};
-    if (action == RefreshAction::InputError) {
-      std::println(stderr, "Could not read watch input.");
-      return 1;
-    }
-    if (action == RefreshAction::Quit) {
-      break;
-    }
+  const auto outcome{detail::RunPollingLoop(
+      interval, {
+                    .collect = CollectSnapshot,
+                    .report =
+                        [](const ProcessSnapshot& previous, const ProcessSnapshot& current) {
+                          PrintScanStatus(current);
+                          PrintLifecycleObservations(previous, current);
+                          PrintResourceReport(current, previous);
+                          return std::fflush(stdout) != EOF;
+                        },
+                    .wait = WaitForRefresh,
+                    .stopping =
+                        [] {
+                          return stop_requested != 0;
+                        },
+                })};
+  if (outcome == detail::PollingResult::OutputError) {
+    std::println(stderr, "Could not write the resource report.");
+    return 1;
+  }
+  if (outcome == detail::PollingResult::InputError) {
+    std::println(stderr, "Could not read watch input.");
+    return 1;
   }
   return 0;
 }

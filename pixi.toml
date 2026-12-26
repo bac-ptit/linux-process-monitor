@@ -13,6 +13,12 @@ gdb = "*"
 clang-format = "*"
 clang-tools = "*" # provides clang-tidy
 
+[feature.validation.dependencies]
+gtest = "*"
+
+[environments]
+validation = ["validation"]
+
 [tasks.configure]
 cmd = "cmake --preset debug"
 
@@ -36,3 +42,102 @@ depends-on = ["configure"]
 
 [tasks.clean]
 cmd = "rm -rf build"
+
+[feature.validation.tasks.test]
+cmd = "ctest --test-dir build/validation --output-on-failure"
+depends-on = ["build-validation"]
+
+[feature.validation.tasks.build-validation]
+cmd = "cmake --build build/validation --parallel 4"
+depends-on = ["configure-validation"]
+
+[feature.validation.tasks.configure-validation]
+cmd = "cmake --preset validation"
+
+[feature.validation.tasks.test-sanitizers]
+cmd = "ctest --test-dir build/sanitizers --output-on-failure"
+depends-on = ["build-sanitizers"]
+env = { ASAN_OPTIONS = "detect_leaks=1", UBSAN_OPTIONS = "print_stacktrace=1" }
+
+[feature.validation.tasks.build-sanitizers]
+cmd = "cmake --build build/sanitizers --parallel 4"
+depends-on = ["configure-sanitizers"]
+
+[feature.validation.tasks.configure-sanitizers]
+cmd = "cmake --preset sanitizers"
+
+[feature.validation.tasks.static-analysis]
+cmd = "python3 cmake/validate.py static"
+depends-on = ["build-validation"]
+
+[feature.validation.tasks.coverage]
+cmd = "python3 cmake/validate.py coverage"
+depends-on = ["build-coverage"]
+
+[feature.validation.tasks.build-coverage]
+cmd = "cmake --build build/coverage --parallel 4"
+depends-on = ["configure-coverage"]
+
+[feature.validation.tasks.configure-coverage]
+cmd = "cmake --preset coverage"
+
+[feature.validation.tasks.check]
+depends-on = ["test", "test-sanitizers"]
+
+[feature.validation.tasks.fuzz]
+cmd = "./build/fuzz/procfs_fuzz -max_total_time=10 -max_len=4096 -artifact_prefix=build/fuzz/ build/fuzz/corpus tests/fixtures/procfs"
+depends-on = ["build-fuzz"]
+
+[feature.validation.tasks.build-fuzz]
+cmd = "cmake --build build/fuzz --target procfs_fuzz --parallel 4"
+depends-on = ["configure-fuzz"]
+
+[feature.validation.tasks.configure-fuzz]
+cmd = "cmake --preset fuzz"
+
+[feature.validation.tasks.configure-benchmark]
+cmd = "cmake --preset benchmark"
+
+[feature.validation.tasks.build-benchmark]
+cmd = "cmake --build build/benchmark --parallel 4"
+depends-on = ["configure-benchmark"]
+
+[feature.validation.tasks.benchmark]
+cmd = "./build/benchmark/procmon_benchmark"
+depends-on = ["build-benchmark"]
+
+[feature.validation.tasks.profile]
+cmd = "python3 cmake/validate.py profile"
+depends-on = ["build-benchmark"]
+
+[feature.validation.tasks.profile-record]
+cmd = "python3 cmake/validate.py profile-record"
+depends-on = ["build-benchmark"]
+
+[feature.validation.tasks.trace]
+cmd = "python3 cmake/validate.py trace"
+depends-on = ["build-benchmark"]
+
+[feature.validation.tasks.test-valgrind]
+cmd = "valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect --error-exitcode=42 ./build/validation/procfs_smoke"
+depends-on = ["build-validation"]
+
+[feature.validation.tasks.test-unit]
+cmd = "ctest --test-dir build/validation --output-on-failure -E '^(LinuxProcfs|procfs_smoke|procmon_watch_smoke|procmon_linux_smoke)'"
+depends-on = ["build-validation"]
+
+[feature.validation.tasks.test-integration]
+cmd = "ctest --test-dir build/validation --output-on-failure -R '^(LinuxProcfs|procfs_smoke|procmon_watch_smoke|procmon_linux_smoke)'"
+depends-on = ["build-validation"]
+
+[feature.validation.tasks.profile-memory]
+cmd = "python3 cmake/validate.py profile-memory"
+depends-on = ["build-benchmark"]
+
+[feature.validation.tasks.profile-heap]
+cmd = "python3 cmake/validate.py profile-heap"
+depends-on = ["build-benchmark"]
+
+[feature.validation.tasks.audit-linux]
+cmd = "python3 -B tests/integration/validation_audit.py ./build/validation/procmon"
+depends-on = ["build-validation"]
