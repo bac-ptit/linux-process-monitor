@@ -1,4 +1,4 @@
-#include "reader.hpp"
+#include "procmon/reader.hpp"
 
 #include <charconv>
 #include <filesystem>
@@ -15,6 +15,7 @@ namespace {
 struct StatusLine {
   std::string text;
 
+  /** @brief Read a whole status line so whitespace in field values is preserved. */
   friend std::istream& operator>>(std::istream& input, StatusLine& line) {
     return std::getline(input, line.text);
   }
@@ -26,19 +27,20 @@ bool ParseStatFields(std::istream& fields, ProcessStat& result);
 bool ParseStatExitCode(std::istream& fields, ProcessStat& result);
 }  // namespace
 
-std::vector<pid_t> GetProcessIDs() {
+ProcessIdScan ScanProcessIDs() {
   using namespace std::filesystem;
 
-  std::vector<pid_t> pids{};
-  pids.reserve(1000);
-
+  ProcessIdScan scan{};
   std::error_code iteration_error{};
-  for (directory_iterator entry{"/proc", iteration_error}, end_entry{};
-       !iteration_error && entry != end_entry; entry.increment(iteration_error)) {
-    if (std::error_code entry_error{}; !entry->is_directory(entry_error)) {
-      continue;
-    }
+  directory_iterator entry{"/proc", iteration_error};
+  if (iteration_error) {
+    scan.error = iteration_error;
+    return scan;
+  }
 
+  scan.pids.reserve(1000);
+  for (const directory_iterator end_entry{}; !iteration_error && entry != end_entry;
+       entry.increment(iteration_error)) {
     const auto name{entry->path().filename().native()};
     const auto* const end{name.data() + name.size()};
 
@@ -46,12 +48,27 @@ std::vector<pid_t> GetProcessIDs() {
 
     const auto [ptr, ec]{std::from_chars(name.data(), end, pid)};
 
-    if (ec == std::errc{} && ptr == end && pid > 0) {
-      pids.push_back(pid);
+    if (ec != std::errc{} || ptr != end || pid <= 0) {
+      continue;
+    }
+
+    std::error_code entry_error{};
+    if (entry->is_directory(entry_error)) {
+      scan.pids.push_back(pid);
+    } else if (entry_error && !scan.error) {
+      scan.error = entry_error;
     }
   }
 
-  return pids;
+  if (iteration_error && !scan.error) {
+    scan.error = iteration_error;
+  }
+  scan.status = scan.error ? ProcessScanStatus::Partial : ProcessScanStatus::Complete;
+  return scan;
+}
+
+std::vector<pid_t> GetProcessIDs() {
+  return ScanProcessIDs().pids;
 }
 
 std::optional<std::string> GetProcessName(pid_t pid) {
@@ -155,15 +172,26 @@ std::optional<ProcessInfo> GetProcessInfo(pid_t pid) {
     executable.reset();
   }
 
-  return ProcessInfo{.pid = stat->pid,
-                     .name = stat->comm,
-                     .status = std::move(status),
-                     .stat = std::move(*stat),
-                     .command_line = std::move(command_line),
-                     .executable = std::move(executable)};
+  return ProcessInfo{
+      .pid = stat->pid,
+      .name = stat->comm,
+      .status = std::move(status),
+      .stat = std::move(*stat),
+      .command_line = std::move(command_line),
+      .executable = std::move(executable),
+  };
 }
 
 namespace {
+/**
+ * @brief Parse the PID and command name from the first two stat fields.
+ * @param contents Complete stat record, which may contain newlines in the name.
+ * @param pid Expected PID from the procfs path.
+ * @param[out] result Record to receive the PID and name.
+ * @param[out] fields Stream to receive the text after the name.
+ * @retval false The name delimiters are invalid, or the PID cannot be read
+ * or differs from the expected value.
+ */
 bool ParseStatIdentity(const std::string& contents, pid_t pid, ProcessStat& result,
                        std::istringstream& fields) {
   // The process name can contain spaces, newlines, and closing parentheses.
@@ -182,20 +210,39 @@ bool ParseStatIdentity(const std::string& contents, pid_t pid, ProcessStat& resu
   return true;
 }
 
+/**
+ * @brief Read the selected stat fields from positions 3 to 24.
+ * @param[in,out] fields Stream positioned immediately after the command name.
+ * @param[out] result Record to receive the selected fields.
+ * @retval false A required token could not be extracted. The record may
+ * already contain fields from earlier successful extractions.
+ */
 bool ParseStatFields(std::istream& fields, ProcessStat& result) {
   // Read the selected fields after the process name.
   std::string unused{};
   fields >> result.state >> result.ppid >> result.pgrp >> result.session >> result.tty_nr;
-  for (int field{8}; field <= 22; ++field) {
+  for (int field{8}; field <= 24; ++field) {
     switch (field) {
       case 9:
         fields >> result.flags;
+        break;
+      case 14:
+        fields >> result.user_ticks;
+        break;
+      case 15:
+        fields >> result.system_ticks;
         break;
       case 20:
         fields >> result.num_threads;
         break;
       case 22:
         fields >> result.start_time_ticks;
+        break;
+      case 23:
+        fields >> result.virtual_memory_bytes;
+        break;
+      case 24:
+        fields >> result.resident_memory_pages;
         break;
       default:
         fields >> unused;
@@ -205,9 +252,18 @@ bool ParseStatFields(std::istream& fields, ProcessStat& result) {
   return !!fields;
 }
 
+/**
+ * @brief Read the exit status from field 52, when present.
+ * @param[in,out] fields Stream positioned before field 25.
+ * @param[out] result Record to receive the exit status if present.
+ * @retval true Field 52 was read or clean EOF occurred after field 44 or 47,
+ * matching an accepted historical layout.
+ * @retval false A required token is missing, a token has invalid decimal
+ * syntax, or the exit status does not fit in an `int`.
+ */
 bool ParseStatExitCode(std::istream& fields, ProcessStat& result) {
   std::string token{};
-  for (int field{23}; field < 52; ++field) {
+  for (int field{25}; field < 52; ++field) {
     if (!(fields >> token)) {
       // Historical layouts ended at field 44 or 47.
       return fields.eof() && !fields.bad() && (field == 45 || field == 48);
