@@ -1,3 +1,5 @@
+#include "monitor/resource_report.hpp"
+
 int main() {
-  return 0;
+  procmon::PrintResourcesOnce();
 }

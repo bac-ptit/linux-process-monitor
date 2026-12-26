@@ -1,4 +1,4 @@
-#include "procfs/reader.hpp"
+#include "procmon/reader.hpp"
 
 #include <unistd.h>
 
@@ -7,6 +7,12 @@
 #include <iostream>
 #include <string_view>
 
+/**
+ * @brief Check the reader against the running test process and an absent PID.
+ * @pre The Linux procfs mount exposes the test process and its executable link.
+ * @retval 0 All checks passed.
+ * @retval 1 At least one check failed.
+ */
 int main() {
   using namespace procfs::reader;
 
